@@ -23,6 +23,12 @@ const (
 	AuthModeSimple = "simple" // Simple API secret in header
 	AuthModeHMAC   = "hmac"   // HMAC-SHA256 signature
 	AuthModeGitHub = "github" // GitHub webhook-style HMAC-SHA256 signature
+
+	// AuthModeStandardWebhooks signs requests per the Standard Webhooks spec
+	// (https://www.standardwebhooks.com/): webhook-id, webhook-timestamp and
+	// webhook-signature ("v1,<base64 HMAC-SHA256>"). The secret must be base64,
+	// optionally prefixed with "whsec_".
+	AuthModeStandardWebhooks = "standard-webhooks"
 )
 
 // Default header name constants
@@ -76,7 +82,7 @@ func (s SecureString) IsEmpty() bool {
 
 // AuthConfig holds authentication configuration
 type AuthConfig struct {
-	Mode            string       // "none", "simple", "hmac" or "github"
+	Mode            string       // "none", "simple", "hmac", "github" or "standard-webhooks"
 	Secret          SecureString // Shared secret key (stored securely, redacted in logs)
 	HeaderName      string       // Custom header name for simple mode (default: "X-API-Secret")
 	SignatureHeader string       // Signature header name for HMAC mode (default: "X-Signature")
@@ -163,6 +169,8 @@ func (c *AuthConfig) addAuthHeaders(req *http.Request, body []byte) error {
 		return c.addHMACAuth(req, body)
 	case AuthModeGitHub:
 		return c.addGitHubAuth(req, body)
+	case AuthModeStandardWebhooks:
+		return c.addStandardWebhooksAuth(req, body)
 	default:
 		return fmt.Errorf("unsupported authentication mode: %s", c.Mode)
 	}
@@ -317,6 +325,9 @@ func getFullPath(req *http.Request) string {
 // For AuthModeNone: No verification is performed, returns nil immediately.
 // For AuthModeSimple: Verifies the API secret header matches the configured secret.
 // For AuthModeHMAC: Verifies HMAC signature with timestamp validation and body size checks.
+// For AuthModeGitHub: Verifies the X-Hub-Signature-256 body signature.
+// For AuthModeStandardWebhooks: Verifies webhook-id/webhook-timestamp/webhook-signature
+// per the Standard Webhooks spec, with timestamp validation and body size checks.
 //
 // Example:
 //
@@ -347,6 +358,8 @@ func (c *AuthConfig) Verify(req *http.Request, opts ...VerifyOption) error {
 		return c.verifyHMACSignature(req, opts...)
 	case AuthModeGitHub:
 		return c.verifyGitHubSignature(req, opts...)
+	case AuthModeStandardWebhooks:
+		return c.verifyStandardWebhooksSignature(req, opts...)
 	default:
 		return fmt.Errorf("unsupported authentication mode: %s", c.Mode)
 	}

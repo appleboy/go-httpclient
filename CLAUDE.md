@@ -1,13 +1,13 @@
 # CLAUDE.md
 
-This is an HTTP request authentication library that provides four authentication modes: None, Simple, HMAC-SHA256, and GitHub webhook.
+This is an HTTP request authentication library that provides five authentication modes: None, Simple, HMAC-SHA256, GitHub webhook, and Standard Webhooks.
 
 ## Quick Start
 
 ```bash
 go get github.com/appleboy/go-httpclient
 make test
-go run _example/01-simple-auth/main.go  # 10 examples in _example/
+go run _example/01-simple-auth/main.go  # 11 examples in _example/
 ```
 
 ## Commands
@@ -23,12 +23,13 @@ go tool cover -html=coverage.txt  # View test coverage
 ## Code Structure
 
 - **auth.go** (~500 lines): `AuthConfig`, `Verify()`, four authentication mode implementations
+- **standard_webhooks.go**: Standard Webhooks mode (`whsec_` secret decoding, `v1` signing, `Verify`)
 - **client.go** (~340 lines): `NewAuthClient()`, `authRoundTripper` (implements RoundTripper interface)
 - **option.go** (~550 lines): All Option Pattern functions (`WithTimeout`, `WithTLS*`, `WithMTLS*`)
 
 ## Examples
 
-`_example/` directory contains 10 standalone examples:
+`_example/` directory contains 11 standalone examples:
 
 1. **01-simple-auth**: Basic API key authentication
 2. **02-hmac-auth**: HMAC-SHA256 signature authentication
@@ -40,6 +41,7 @@ go tool cover -html=coverage.txt  # View test coverage
 8. **08-custom-cert**: Loading custom TLS certificates
 9. **09-mtls**: Mutual TLS authentication setup
 10. **10-request-id-tracking**: Request ID tracking for distributed tracing
+11. **11-standard-webhooks**: Standard Webhooks signing and verification
 
 Run examples: `go run _example/<example-name>/main.go`
 
@@ -51,6 +53,7 @@ Run examples: `go run _example/<example-name>/main.go`
 - **Body preservation**: Must restore body after verification: `io.NopCloser(bytes.NewBuffer(body))`
 - **Query parameter protection**: Signature must include query parameters via `getFullPath(req)` helper
 - **Replay attack defense**: HMAC mode uses 5-minute time window by default (balances security and clock skew)
+- **Standard Webhooks interop**: Wire format must match the spec exactly; the official test vector in `standard_webhooks_test.go` guards it
 - **GitHub mode limitation**: No timestamp validation, vulnerable to replay attacks without HTTPS + regular secret rotation
 
 ## Dependencies

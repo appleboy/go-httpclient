@@ -26,6 +26,7 @@ A lightweight, flexible Go package for adding configurable authentication to HTT
       - [Simple API Key Authentication](#simple-api-key-authentication)
       - [HMAC Signature Authentication](#hmac-signature-authentication)
       - [GitHub Webhook-Style Authentication](#github-webhook-style-authentication)
+      - [Standard Webhooks Authentication](#standard-webhooks-authentication)
       - [Custom Header Names](#custom-header-names)
       - [Server-Side Verification](#server-side-verification)
       - [Automatic Authentication with RoundTripper](#automatic-authentication-with-roundtripper)
@@ -107,6 +108,13 @@ Without proper authentication, your APIs are vulnerable to:
    - Signature includes only request body (compatible with GitHub webhooks)
    - Default header: `X-Hub-Signature-256` (customizable)
    - No timestamp validation (use HTTPS and regular secret rotation)
+
+5. **Standard Webhooks Mode** (`AuthModeStandardWebhooks`)
+   - Implements the [Standard Webhooks](https://www.standardwebhooks.com/) spec (symmetric `v1` signatures)
+   - Headers: `webhook-id`, `webhook-timestamp`, `webhook-signature`
+   - Signature: `v1,` + base64(HMAC-SHA256(key, `id.timestamp.body`))
+   - Secret is base64, optionally prefixed with `whsec_` (interoperable with the official libraries)
+   - Built-in replay protection with timestamp validation
 
 ### Key Benefits
 
@@ -339,6 +347,65 @@ func webhookHandler(w http.ResponseWriter, r *http.Request) {
 - Always use HTTPS to protect the secret in transit
 - Regularly rotate webhook secrets to mitigate replay attack risks
 - Default body size limit (10MB) protects against DoS attacks
+
+#### Standard Webhooks Authentication
+
+Standard Webhooks mode implements the [Standard Webhooks](https://www.standardwebhooks.com/)
+specification, so receivers can verify requests with this package or with any of the
+official Standard Webhooks libraries.
+
+```go
+// Secret format: "whsec_" + base64 (generate with: echo "whsec_$(openssl rand -base64 32)")
+client, err := httpclient.NewAuthClient(
+    httpclient.AuthModeStandardWebhooks,
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+)
+if err != nil {
+    log.Fatal(err) // returned when the secret is not valid base64
+}
+
+resp, err := client.Post(url, "application/json", bytes.NewReader(payload))
+
+// Request will automatically include:
+// webhook-id: msg_<uuid>          (kept if the request already sets it)
+// webhook-timestamp: 1614265330
+// webhook-signature: v1,g0hM9SsE+OTPJTGt/tmIKtSyZlE3uFJELVlNIOLJ1OE=
+```
+
+**Server-side verification:**
+
+```go
+auth := httpclient.NewAuthConfig(
+    httpclient.AuthModeStandardWebhooks,
+    "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+)
+
+func webhookHandler(w http.ResponseWriter, r *http.Request) {
+    // Verifies the signature against the raw body and rejects timestamps
+    // more than 5 minutes old or in the future (see WithVerifyMaxAge).
+    if err := auth.Verify(r); err != nil {
+        http.Error(w, "Invalid signature", http.StatusUnauthorized)
+        return
+    }
+
+    // Dedupe on webhook-id to drop replays within the tolerance window.
+    id := r.Header.Get(httpclient.StandardWebhooksIDHeader)
+    _ = id
+
+    body, _ := io.ReadAll(r.Body) // body is restored after verification
+    _ = body
+    w.WriteHeader(http.StatusNoContent)
+}
+```
+
+**Notes:**
+
+- `webhook-signature` may contain several space-delimited signatures; verification
+  succeeds if any `v1` entry matches. Other versions (e.g. asymmetric `v1a`) are ignored.
+- Asymmetric (`v1a`) signatures and signing with multiple secrets are not supported.
+- Header names are fixed by the spec and are not affected by `WithHMACHeaders`.
+
+**See full example:** [`_example/11-standard-webhooks`](_example/11-standard-webhooks/)
 
 #### Custom Header Names
 
@@ -921,7 +988,7 @@ Main configuration struct for authentication:
 
 ```go
 type AuthConfig struct {
-    Mode            string // "none", "simple", "hmac" or "github"
+    Mode            string // "none", "simple", "hmac", "github" or "standard-webhooks"
     Secret          string // Shared secret key
     HeaderName      string // Custom header for simple mode (default: "X-API-Secret")
     SignatureHeader string // Signature header for HMAC (default: "X-Signature")
@@ -940,6 +1007,8 @@ const (
     AuthModeSimple = "simple" // Simple API secret in header
     AuthModeHMAC   = "hmac"   // HMAC-SHA256 signature
     AuthModeGitHub = "github" // GitHub webhook-style HMAC-SHA256
+
+    AuthModeStandardWebhooks = "standard-webhooks" // Standard Webhooks (v1, HMAC-SHA256)
 )
 ```
 
@@ -953,6 +1022,13 @@ const (
     DefaultNonceHeader           = "X-Nonce"             // HMAC mode
     DefaultGitHubSignatureHeader = "X-Hub-Signature-256" // GitHub mode
     DefaultRequestIDHeader       = "X-Request-ID"        // Request tracking
+)
+
+// Standard Webhooks mode (fixed by the spec)
+const (
+    StandardWebhooksIDHeader        = "webhook-id"
+    StandardWebhooksTimestampHeader = "webhook-timestamp"
+    StandardWebhooksSignatureHeader = "webhook-signature"
 )
 ```
 
@@ -998,7 +1074,7 @@ Creates an HTTP client with automatic authentication. All requests are signed au
 
 **Parameters:**
 
-- `mode`: Authentication mode (`AuthModeNone`, `AuthModeSimple`, `AuthModeHMAC`, or `AuthModeGitHub`)
+- `mode`: Authentication mode (`AuthModeNone`, `AuthModeSimple`, `AuthModeHMAC`, `AuthModeGitHub`, or `AuthModeStandardWebhooks`)
 - `secret`: Shared secret key
 - `opts`: Optional configuration (timeout, body limits, custom headers, etc.)
 
@@ -1214,6 +1290,7 @@ go tool cover -html=coverage.txt
 .
 ├── auth.go              # Core authentication implementation
 ├── auth_test.go         # Authentication tests (560+ lines)
+├── standard_webhooks.go # Standard Webhooks signing and verification
 ├── client.go            # RoundTripper-based HTTP client
 ├── client_test.go       # Client tests (660+ lines)
 ├── cert_test.go         # TLS certificate tests (360+ lines)
@@ -1230,7 +1307,8 @@ go tool cover -html=coverage.txt
 │   ├── 07-transport-chaining/    # Transport composition
 │   ├── 08-custom-cert/           # Custom TLS certificates
 │   ├── 09-mtls/                  # Mutual TLS authentication
-│   └── 10-request-id-tracking/   # Request ID tracking and tracing
+│   ├── 10-request-id-tracking/   # Request ID tracking and tracing
+│   └── 11-standard-webhooks/     # Standard Webhooks signing and verification
 └── .github/workflows/  # CI/CD pipelines
     ├── testing.yml     # Multi-platform testing
     ├── security.yml    # Trivy security scanning
