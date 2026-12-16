@@ -14,6 +14,7 @@ This directory contains practical examples demonstrating different authenticatio
 | [06-options-showcase](06-options-showcase/)       | Configuration Options           | Timeout, body limits, custom headers showcase     |
 | [07-transport-chaining](07-transport-chaining/)   | Transport Middleware Chaining   | Combine logging, metrics with authentication      |
 | [08-custom-cert](08-custom-cert/)                 | Custom TLS Certificates         | Enterprise CA, self-signed certs support          |
+| [11-standard-webhooks](11-standard-webhooks/)     | Standard Webhooks               | Spec-compliant webhook signing and verification   |
 
 ## Quick Start
 

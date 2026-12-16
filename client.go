@@ -81,15 +81,17 @@ func (t *authRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 // NewAuthClient creates an HTTP client with automatic authentication.
 //
 // The client automatically adds authentication headers to all requests
-// based on the specified mode (none, simple, or HMAC).
+// based on the specified mode (none, simple, HMAC, GitHub or Standard Webhooks).
 //
 // Parameters:
-//   - mode: Authentication mode (AuthModeNone, AuthModeSimple, AuthModeHMAC)
+//   - mode: Authentication mode (AuthModeNone, AuthModeSimple, AuthModeHMAC,
+//     AuthModeGitHub, AuthModeStandardWebhooks)
 //   - secret: Shared secret key for authentication
 //   - opts: Optional configuration (timeout, custom headers, etc.)
 //
 // Returns an error if any option fails (e.g., certificate file not found,
-// invalid mTLS certificate pair, or failed to download certificate from URL).
+// invalid mTLS certificate pair, or failed to download certificate from URL),
+// or if mode is AuthModeStandardWebhooks and the secret is not valid base64.
 //
 // Example (minimal):
 //
@@ -200,6 +202,14 @@ func NewAuthClient(mode, secret string, opts ...ClientOption) (*http.Client, err
 		)
 		if err != nil {
 			return nil, fmt.Errorf("failed to configure TLS transport: %w", err)
+		}
+	}
+
+	// Validate the Standard Webhooks secret up front so a malformed secret
+	// fails at construction time instead of on every request.
+	if mode == AuthModeStandardWebhooks {
+		if _, err := decodeStandardWebhooksSecret([]byte(secret)); err != nil {
+			return nil, err
 		}
 	}
 
