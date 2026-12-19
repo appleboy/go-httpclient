@@ -67,7 +67,7 @@ Run examples: `go run _example/<example-name>/main.go`
 
 ## CI Requirements
 
-- Go 1.25.9 minimum version, CI tests 1.25 and 1.26
+- Go 1.26.8 minimum version, CI tests 1.26 and 1.27
 - All tests must pass on both Ubuntu and macOS
 - Test coverage must be >80% (currently ~90%)
 - All PRs must pass golangci-lint with zero warnings
